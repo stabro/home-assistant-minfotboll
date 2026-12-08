@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from .api import MinFotbollApi, MinFotbollAuthError, MinFotbollConnectionError
 from .const import (
     DOMAIN,
+    LIVE_UPDATE_INTERVAL,
     STATUS_CANCELLED,
     STATUS_FINISHED,
     STATUS_INTERRUPTED,
@@ -66,12 +67,14 @@ class MinFotbollCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
                 ]
 
             result: dict[int, dict[str, Any]] = {}
+            upcoming_games: list[dict[str, Any]] = []
             for team in teams:
                 team_id = int(team["TeamID"])
 
                 coming_payload = await self.api.async_get_coming_team_games(team_id, 5)
                 previous_payload = await self.api.async_get_previous_team_games(team_id)
                 coming_games = _extract_games(coming_payload)
+                upcoming_games.extend(coming_games)
                 previous_games = _extract_games(previous_payload)
 
                 current_game = _pick_current_game(coming_games, previous_games)
@@ -110,6 +113,12 @@ class MinFotbollCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
                     timeline,
                 )
 
+            self.update_interval = _next_update_interval(result, upcoming_games)
+            _LOGGER.debug(
+                "Next Min Fotboll update in %.0f seconds for %d selected teams",
+                self.update_interval.total_seconds(),
+                len(result),
+            )
             return result
         except MinFotbollAuthError as err:
             raise UpdateFailed(f"Authentication failed: {err}") from err
@@ -117,6 +126,30 @@ class MinFotbollCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
             raise UpdateFailed(f"Communication failed: {err}") from err
         except (KeyError, TypeError, ValueError) as err:
             raise UpdateFailed(f"Unexpected Min Fotboll response: {err}") from err
+
+
+def _next_update_interval(
+    teams: dict[int, dict[str, Any]],
+    upcoming_games: list[dict[str, Any]],
+) -> timedelta:
+    """Poll slowly outside live matches, waking once at a known kickoff."""
+    if any(team["match"]["status"] == STATUS_LIVE for team in teams.values()):
+        return LIVE_UPDATE_INTERVAL
+
+    now = datetime.now(timezone.utc)
+    interval = UPDATE_INTERVAL
+    for game in upcoming_games:
+        if (
+            _is_finished(game)
+            or game.get("Cancelled")
+            or game.get("Postponed")
+            or game.get("Interrupted")
+        ):
+            continue
+        until_kickoff = _parse_game_time(game) - now
+        if timedelta(0) < until_kickoff < interval:
+            interval = until_kickoff
+    return interval
 
 
 def _current_season_teams(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -193,6 +226,13 @@ def _parse_game_time(game: dict[str, Any]) -> datetime:
 
 
 def _is_live(game: dict[str, Any]) -> bool:
+    if (
+        _is_finished(game)
+        or game.get("Cancelled")
+        or game.get("Postponed")
+        or game.get("Interrupted")
+    ):
+        return False
     return bool(game.get("GameStatusID") == 2 or game.get("ClockIsRunning"))
 
 
