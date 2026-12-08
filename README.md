@@ -2,11 +2,11 @@
 
 Experimental Home Assistant custom integration for the Swedish **Min Fotboll** service.
 
-> **Status: v0.1.4 developer preview**
+> **Status: v0.1.11 developer preview**
 >
 > The API used by Min Fotboll is undocumented and may change. This integration is not affiliated with Svenska Fotbollförbundet, Min Fotboll or Sportswik.
 
-## What v0.1.4 does
+## Features
 
 - Reads current-season teams from Min Fotboll's `initmyteams` endpoint.
 - Lets the user choose which teams should create Home Assistant entities.
@@ -14,7 +14,8 @@ Experimental Home Assistant custom integration for the Swedish **Min Fotboll** s
 - Creates a **Match** sensor per selected team.
 - Creates a **Next match** timestamp sensor per selected team, with opponent, home/away, arena and game ID as attributes.
 - Uses the verified `initmain` payload plus the live-timeline endpoint.
-- Updates every **90 seconds**.
+- Updates every **3 hours** when no selected team has a live match, and every **90 seconds** while at least one selected team has a live match. Returns to the 3-hour interval when the match ends.
+- Performs an extra check at a known upcoming kickoff if it falls before the next 3-hour update. Fast polling starts only after the API reports a live match; if kickoff is delayed or live reporting starts late, detection can wait until the next regular update.
 - Shows the current/live score when a game is live.
 - Otherwise shows the most recent finished game's score when available.
 - Exposes match status and the latest timeline event as entity attributes.
@@ -50,7 +51,7 @@ minute: "75'"
 
 Copy `custom_components/min_fotboll` to your Home Assistant `config/custom_components/` directory and restart Home Assistant.
 
-## Authentication in v0.1.4
+## Authentication
 
 The Min Fotboll web login requests an SMS code through a Google reCAPTCHA-protected web form. A Home Assistant server cannot complete that browser reCAPTCHA flow directly, so the developer preview imports the JWT pair from an existing browser login.
 
@@ -80,8 +81,10 @@ The sensor state is the score (for example `1-3`). Attributes include:
 
 ## Known limitations
 
+- Each update makes one team-list request plus two match-list requests per selected team, and normally one timeline request per team with a current/latest match. Three-hour polling therefore means 8 regular updates per day (typically 24–32 requests for one team without a live match), plus kickoff checks, setup, token refresh and initial timeline pagination. These are estimates, not measured request counts.
+
 - Min Fotboll has no documented public API for this use case.
-- v0.1.4 requires importing `JWT_token` from a browser login.
+- Authentication requires importing `JWT_token` from a browser login.
 - The exact response shape can vary; this version still needs real-world testing across more accounts and competitions.
 - Team selection can be changed later from **Settings → Devices & services → Min Fotboll → Configure**. Saving the selection reloads the integration automatically.
 

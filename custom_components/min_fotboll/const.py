@@ -4,11 +4,12 @@ from datetime import timedelta
 
 DOMAIN = "min_fotboll"
 NAME = "Min Fotboll"
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 
 API_BASE_URL = "https://minfotboll-api.azurewebsites.net"
 PLATFORM_ID = "2"
-UPDATE_INTERVAL = timedelta(seconds=90)
+UPDATE_INTERVAL = timedelta(hours=3)
+LIVE_UPDATE_INTERVAL = timedelta(seconds=90)
 
 CONF_ACCESS_TOKEN = "access_token"
 CONF_REFRESH_TOKEN = "refresh_token"
